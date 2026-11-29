@@ -1,23 +1,22 @@
 package com.jaylizapp.hexkey.ui
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Color as AndroidColor
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
-import android.view.MotionEvent
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.Preview
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,14 +32,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -53,6 +53,7 @@ fun MainScreen(
     outputMode: Int,
     effectMode: Int,
     effectEnabled: Boolean,
+    lensFacing: Int,
     onToleranceChanged: (Float) -> Unit,
     onBrightnessChanged: (Float) -> Unit,
     onToggleEffect: () -> Unit,
@@ -60,15 +61,24 @@ fun MainScreen(
     onToggleEffectMode: () -> Unit,
     onSwitchCamera: () -> Unit,
     onApplyHex: (String) -> Unit,
-    onPreviewCreated: (PreviewView) -> Unit,
     onSampleTap: (Float, Float) -> Unit,
     processBitmap: (Bitmap) -> Unit
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var hexInput by remember { mutableStateOf(currentHex) }
+    var originalImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selectedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val context = LocalContext.current
+
+    // Live re-apply shader when parameters or original image change
+    LaunchedEffect(currentHex, tolerance, goldBrightness, outputMode, effectMode, effectEnabled, originalImageBitmap) {
+        originalImageBitmap?.let { orig ->
+            val mutableBmp = orig.copy(Bitmap.Config.ARGB_8888, true)
+            processBitmap(mutableBmp)
+            selectedImageBitmap = mutableBmp
+        }
+    }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -80,6 +90,7 @@ fun MainScreen(
                 @Suppress("DEPRECATION")
                 android.provider.MediaStore.Images.Media.getBitmap(context.contentResolver, it)
             }
+            originalImageBitmap = bitmap
             val mutableBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, true)
             processBitmap(mutableBitmap)
             selectedImageBitmap = mutableBitmap
@@ -151,6 +162,7 @@ fun MainScreen(
                     GoldButton(
                         text = "Cambiar Cámara",
                         onClick = {
+                            originalImageBitmap = null
                             selectedImageBitmap = null
                             onSwitchCamera()
                         }
@@ -261,7 +273,10 @@ fun MainScreen(
                                 .padding(8.dp)
                         )
                         Button(
-                            onClick = { selectedImageBitmap = null },
+                            onClick = {
+                                originalImageBitmap = null
+                                selectedImageBitmap = null
+                            },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(16.dp),
@@ -271,32 +286,10 @@ fun MainScreen(
                         }
                     }
                 } else {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            PreviewView(ctx).also { pv ->
-                                onPreviewCreated(pv)
-                                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                                cameraProviderFuture.addListener({
-                                    val cameraProvider = cameraProviderFuture.get()
-                                    val preview = Preview.Builder().build().also {
-                                        it.setSurfaceProvider(pv.surfaceProvider)
-                                    }
-                                    val selector = CameraSelector.Builder().requireLensFacing(CameraSelector.LENS_FACING_BACK).build()
-                                    try {
-                                        cameraProvider.unbindAll()
-                                        cameraProvider.bindToLifecycle(context as ComponentActivity, selector, preview)
-                                    } catch (_: Exception) {}
-                                }, ContextCompat.getMainExecutor(ctx))
-
-                                pv.setOnTouchListener { _, event ->
-                                    if (event.action == MotionEvent.ACTION_DOWN) {
-                                        onSampleTap(event.x, event.y)
-                                    }
-                                    true
-                                }
-                            }
-                        }
+                    RealTimeCameraShaderView(
+                        lensFacing = lensFacing,
+                        processBitmap = processBitmap,
+                        onSampleTap = onSampleTap
                     )
                 }
 
@@ -324,6 +317,88 @@ fun MainScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun RealTimeCameraShaderView(
+    lensFacing: Int,
+    processBitmap: (Bitmap) -> Unit,
+    onSampleTap: (Float, Float) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var processedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    DisposableEffect(lensFacing) {
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        val cameraProvider = cameraProviderFuture.get()
+
+        val imageAnalysis = ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .build()
+
+        imageAnalysis.setAnalyzer(ContextCompat.getMainExecutor(context)) { imageProxy ->
+            val bitmap = imageProxy.toBitmap()
+            if (bitmap != null) {
+                val rotationDegrees = imageProxy.imageInfo.rotationDegrees.toFloat()
+                val matrix = Matrix()
+                if (rotationDegrees != 0f) {
+                    matrix.postRotate(rotationDegrees)
+                }
+                if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
+                    matrix.postScale(-1f, 1f, bitmap.width / 2f, bitmap.height / 2f)
+                }
+                val rotatedBmp = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                val mutableBmp = rotatedBmp.copy(Bitmap.Config.ARGB_8888, true)
+
+                processBitmap(mutableBmp)
+                processedBitmap = mutableBmp
+            }
+            imageProxy.close()
+        }
+
+        val cameraSelector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+
+        try {
+            cameraProvider.unbindAll()
+            cameraProvider.bindToLifecycle(
+                lifecycleOwner,
+                cameraSelector,
+                imageAnalysis
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        onDispose {
+            cameraProvider.unbindAll()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    onSampleTap(offset.x, offset.y)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (processedBitmap != null) {
+            Image(
+                bitmap = processedBitmap!!.asImageBitmap(),
+                contentDescription = "Real-time Shader Camera",
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFFC29B47))
             }
         }
     }

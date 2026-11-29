@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                     outputMode = outputMode,
                     effectMode = effectMode,
                     effectEnabled = effectEnabled,
+                    lensFacing = lensFacing,
                     onToleranceChanged = { tolerance = it; syncEngine() },
                     onBrightnessChanged = { goldBrightness = it; syncEngine() },
                     onToggleEffect = { effectEnabled = !effectEnabled; syncEngine() },
@@ -66,7 +67,6 @@ class MainActivity : ComponentActivity() {
                             syncEngine()
                         }
                     },
-                    onPreviewCreated = { pv -> previewViewRef = pv },
                     onSampleTap = { x, y -> sampleColorAt(x, y) },
                     processBitmap = { bmp -> HexKeyEngine.processBitmapNative(bmp) }
                 )

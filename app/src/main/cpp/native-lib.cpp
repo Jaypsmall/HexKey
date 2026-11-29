@@ -149,40 +149,48 @@ Java_com_jaylizapp_hexkey_engine_HexKeyEngine_processBitmapNative(
             float gf = g / 255.0f;
             float bf = b / 255.0f;
 
-            float dr = rf - g_state.targetR;
-            float dg = gf - g_state.targetG;
-            float db = bf - g_state.targetB;
-            float dist = std::sqrt(dr * dr + dg * dg + db * db);
+            if (g_state.outputMode == 0) {
+                // GOLD Mode: Cinematic Metallic Gold Color Grading & Shader
+                float lum = rf * 0.299f + gf * 0.587f + bf * 0.114f;
+                float intensity = lum * g_state.goldBrightness;
+                intensity = std::clamp(intensity, 0.0f, 1.0f);
 
-            if (dist <= g_state.tolerance) {
-                if (g_state.outputMode == 0) {
-                    float intensity = (rf * 0.299f + gf * 0.587f + bf * 0.114f) * g_state.goldBrightness;
-                    intensity = std::clamp(intensity, 0.0f, 1.0f);
+                float nr = (0.76f + (1.0f - 0.76f) * intensity) * intensity;
+                float ng = (0.60f + (0.95f - 0.60f) * intensity) * intensity;
+                float nb = (0.28f + (0.66f - 0.28f) * intensity) * intensity;
 
-                    float nr = 0.76f * intensity;
-                    float ng = 0.60f * intensity;
-                    float nb = 0.28f * intensity;
-
-                    if (g_state.effectEnabled) {
-                        if (g_state.effectMode == 0) {
-                            float wave = std::sin(y * 0.1f + x * 0.05f) * 0.15f + 0.85f;
-                            nr *= wave; ng *= wave; nb *= wave;
-                        } else {
-                            float cx = width / 2.0f;
-                            float cy = height / 2.0f;
-                            float dx = x - cx;
-                            float dy = y - cy;
-                            float r_dist = std::sqrt(dx*dx + dy*dy);
-                            float atom = std::sin(r_dist * 0.05f) * 0.2f + 0.8f;
-                            nr *= atom; ng *= atom; nb *= atom;
-                        }
+                if (g_state.effectEnabled) {
+                    if (g_state.effectMode == 0) {
+                        float wave = std::sin(y * 0.05f + x * 0.03f) * 0.2f + 0.8f;
+                        nr *= wave; ng *= wave; nb *= wave;
+                    } else {
+                        float cx = width / 2.0f;
+                        float cy = height / 2.0f;
+                        float dx = x - cx;
+                        float dy = y - cy;
+                        float r_dist = std::sqrt(dx*dx + dy*dy);
+                        float atom = std::sin(r_dist * 0.03f) * 0.2f + 0.8f;
+                        nr *= atom; ng *= atom; nb *= atom;
                     }
+                }
 
-                    r = static_cast<int>(std::clamp(nr * 255.0f, 0.0f, 255.0f));
-                    g = static_cast<int>(std::clamp(ng * 255.0f, 0.0f, 255.0f));
-                    b = static_cast<int>(std::clamp(nb * 255.0f, 0.0f, 255.0f));
-                } else {
-                    // CROMA mode
+                // Blend original color with gold tone (50% original + 50% gold shader)
+                float blend = 0.55f;
+                float finalR = rf * (1.0f - blend) + nr * blend;
+                float finalG = gf * (1.0f - blend) + ng * blend;
+                float finalB = bf * (1.0f - blend) + nb * blend;
+
+                r = static_cast<int>(std::clamp(finalR * 255.0f, 0.0f, 255.0f));
+                g = static_cast<int>(std::clamp(finalG * 255.0f, 0.0f, 255.0f));
+                b = static_cast<int>(std::clamp(finalB * 255.0f, 0.0f, 255.0f));
+            } else {
+                // CROMA Mode: Chroma key / color matching
+                float dr = rf - g_state.targetR;
+                float dg = gf - g_state.targetG;
+                float db = bf - g_state.targetB;
+                float dist = std::sqrt(dr * dr + dg * dg + db * db);
+
+                if (dist <= g_state.tolerance) {
                     r = 0; g = 255; b = 0;
                 }
             }
