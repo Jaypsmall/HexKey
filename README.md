@@ -48,6 +48,9 @@ com.jaylizapp.hexkey/
 ## 📦 Compilación y Ejecución
 
 1. Abre el proyecto en **Android Studio** (versión recomendada con soporte AGP 9.x y Kotlin 2.1+).
+
 2. Sincroniza Gradle (`Gradle Sync`).
+
 3. Conecta un dispositivo físico o emulador Android (con soporte de cámara).
+
 4. Ejecuta la aplicación (`Run 'app'`).
