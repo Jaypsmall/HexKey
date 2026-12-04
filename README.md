@@ -8,13 +8,19 @@
 ## 🚀 Características Principales
 
 - **Shader Dorado en Tiempo Real**: Aplicación de un filtro y color grading metálico dorado cinematográfico a nivel global sobre el flujo de la cámara o imágenes cargadas.
+
 - **Efectos Dinámicos Modulares**:
   - **Modo ONDA**: Ondulaciones de luz basadas en coordenadas de píxeles.
   - **Modo ÁTOMO**: Patrones radiales concéntricos pulsantes.
+
 - **Modo Croma (Chroma Key)**: Aislamiento y detección precisa de colores basados en un color HEX objetivo y tolerancia ajustable.
+
 - **Procesamiento Nativo C++ (`jnigraphics`)**: Alto rendimiento optimizado con NDK para manipulación directa de píxeles en bitmaps.
+
 - **Cámara en Tiempo Real con CameraX**: Análisis de fotogramas continuos a través de `ImageAnalysis`.
+
 - **Explorador de Imágenes**: Carga y procesamiento instantáneo de cualquier imagen desde la galería del dispositivo.
+
 - **Muestreo Táctil**: Toca cualquier punto de la previsualización para extraer su color HEX al instante.
 
 ---
@@ -39,8 +45,11 @@ com.jaylizapp.hexkey/
 ## ⚙️ Tecnologías y Librerías
 
 - **Jetpack Compose & Material 3**: UI moderna y declarativa.
+
 - **CameraX (1.4.1)**: Captura y análisis de fotogramas (`ImageAnalysis`).
+
 - **Android NDK & CMake**: Procesamiento nativo en C++ de alta velocidad.
+
 - **Kotlin Coroutines**: Gestión concurrente de eventos y estados.
 
 ---
